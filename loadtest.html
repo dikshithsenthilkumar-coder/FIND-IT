@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <title>FindIt – Load Test</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Segoe UI', sans-serif; background: #0F172A; color: #F1F5F9; padding: 32px; }
+    h1   { font-size: 1.6rem; color: #60A5FA; margin-bottom: 8px; }
+    p    { color: #94A3B8; margin-bottom: 24px; font-size: .9rem; }
+    #runBtn {
+      background: #2563EB; color: #fff; border: none; padding: 12px 32px;
+      border-radius: 8px; font-size: 1rem; font-weight: 600; cursor: pointer;
+      margin-bottom: 28px;
+    }
+    #runBtn:hover { background: #1D4ED8; }
+    #runBtn:disabled { background: #334155; cursor: not-allowed; }
+
+    table { width: 100%; border-collapse: collapse; font-size: .85rem; }
+    th    { background: #1E293B; color: #94A3B8; padding: 10px 14px; text-align: left; }
+    td    { padding: 10px 14px; border-bottom: 1px solid #1E293B; }
+    tr:hover td { background: #1E293B; }
+
+    .pass  { color: #10B981; font-weight: 700; }
+    .warn  { color: #F59E0B; font-weight: 700; }
+    .fail  { color: #EF4444; font-weight: 700; }
+
+    .verdict { margin-top: 28px; padding: 20px 24px; background: #1E293B; border-radius: 12px; }
+    .verdict h2 { font-size: 1.1rem; margin-bottom: 14px; color: #F1F5F9; }
+    .verdict-row { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; font-size: .9rem; }
+
+    .log { margin-top: 24px; background: #020617; border-radius: 10px; padding: 16px 20px;
+           font-family: 'Courier New', monospace; font-size: .8rem;
+           max-height: 240px; overflow-y: auto; color: #94A3B8; }
+    .log .ok   { color: #10B981; }
+    .log .warn { color: #F59E0B; }
+    .log .info { color: #60A5FA; }
+
+    .badge { display:inline-block; padding:2px 10px; border-radius:99px; font-size:.75rem; font-weight:700; }
+    .badge-pass { background:#052E16; color:#10B981; }
+    .badge-warn { background:#1C1407; color:#F59E0B; }
+    .badge-fail { background:#1F0A0A; color:#EF4444; }
+  </style>
+</head>
+<body>
+
+<h1>🧪 FindIt — Load Test</h1>
+<p>Tests write speed, read speed, search, sort and render across 10 → 1000 items using the same localStorage engine as the app.</p>
+
+<button id="runBtn" onclick="runTest()">▶ Run Load Test</button>
+
+<table id="resultsTable">
+  <thead>
+    <tr>
+      <th>Items</th>
+      <th>Write (ms)</th>
+      <th>Read (ms)</th>
+      <th>Render (ms)</th>
+      <th>Search (ms)</th>
+      <th>Sort (ms)</th>
+      <th>Search Hits</th>
+      <th>Storage (kB)</th>
+      <th>Status</th>
+    </tr>
+  </thead>
+  <tbody id="resultsBody">
+    <tr><td colspan="9" style="color:#475569;text-align:center;padding:32px;">Click "Run Load Test" to begin.</td></tr>
+  </tbody>
+</table>
+
+<div class="verdict" id="verdict" style="display:none">
+  <h2>📊 Final Verdict (1000 items)</h2>
+  <div id="verdictBody"></div>
+</div>
+
+<div class="log" id="log"></div>
+
+<script>
+/* ── same Storage helpers as app ── */
+const Store = {
+  setListings(arr) { localStorage.setItem('fi_listings', JSON.stringify(arr)); },
+  getListings()    {
+    try { return JSON.parse(localStorage.getItem('fi_listings') || '[]'); }
+    catch { return []; }
+  },
+  storageKB() {
+    let t = 0;
+    ['fi_listings','fi_images','fi_claims'].forEach(k => {
+      t += (localStorage.getItem(k) || '').length * 2;
+    });
+    return (t / 1024).toFixed(1);
+  }
+};
+
+/* ── Helpers ── */
+const NAMES  = ['Blue Water Bottle','Red Backpack','Silver Calculator','Car Keys','Black Wallet',
+                'iPhone 13','Biology Textbook','Student ID Card','Umbrella','Laptop Charger',
+                'AirPods','Yellow Notebook','Glasses','Tennis Racket','House Keys','iPad Mini'];
+const CATS   = ['Water Bottle','Bag','Calculator','Keys','Electronics','Books','ID Card','Other'];
+const LOCS   = ['Library','Cafeteria','Lab 3','Sports Ground','Main Gate','Parking Lot','Reception','Hostel'];
+const RNAMES = ['Amit','Priya','Rahul','Sneha','Vikram','Meena','Arjun','Divya'];
+const STATUS = ['lost','found'];
+const rand   = a => a[Math.floor(Math.random() * a.length)];
+const uid    = () => Date.now().toString(36) + Math.random().toString(36).slice(2,6);
+const ms     = n => `<span class="${n<20?'pass':n<100?'warn':'fail'}">${n} ms</span>`;
+
+function generateListings(n) {
+  return Array.from({ length: n }, (_, i) => ({
+    id          : uid(),
+    status      : rand(STATUS),
+    name        : rand(NAMES) + (i > 0 ? ` #${i}` : ''),
+    category    : rand(CATS),
+    date        : new Date(Date.now() - Math.random()*30*86400000).toISOString().slice(0,10),
+    location    : rand(LOCS),
+    description : `Test item ${i+1}. Found near ${rand(LOCS)}.`,
+    reporterName: rand(RNAMES),
+    returned    : Math.random() < 0.15,
+    createdAt   : new Date(Date.now() - Math.random()*30*86400000).toISOString(),
+  }));
+}
+
+function log(msg, type='info') {
+  const el = document.getElementById('log');
+  const line = document.createElement('div');
+  line.className = type;
+  line.textContent = msg;
+  el.appendChild(line);
+  el.scrollTop = el.scrollHeight;
+}
+
+function runTest() {
+  const btn  = document.getElementById('runBtn');
+  const body = document.getElementById('resultsBody');
+  const verd = document.getElementById('verdict');
+  const vBody= document.getElementById('verdictBody');
+  const logEl= document.getElementById('log');
+
+  btn.disabled  = true;
+  btn.textContent = '⏳ Running…';
+  body.innerHTML  = '';
+  verd.style.display = 'none';
+  logEl.innerHTML = '';
+
+  log('🚀 Starting load test…', 'info');
+
+  const SIZES   = [10, 50, 100, 500, 1000];
+  const results = [];
+
+  /* Use requestAnimationFrame to keep UI responsive between tests */
+  let i = 0;
+  function next() {
+    if (i >= SIZES.length) { finish(results); return; }
+    const n = SIZES[i++];
+
+    /* Generate data */
+    const data = generateListings(n);
+
+    /* Write */
+    const t0w = performance.now();
+    Store.setListings(data);
+    const writeMs = +(performance.now() - t0w).toFixed(2);
+
+    /* Read */
+    const t0r = performance.now();
+    const loaded = Store.getListings();
+    const readMs = +(performance.now() - t0r).toFixed(2);
+
+    /* Render (DOM) */
+    const t0d = performance.now();
+    const frag = document.createDocumentFragment();
+    loaded.slice(0,100).forEach(item => {
+      const d = document.createElement('div');
+      d.textContent = item.name + item.location + item.description;
+      frag.appendChild(d);
+    });
+    const ghost = document.createElement('div');
+    ghost.style.cssText = 'position:absolute;visibility:hidden;';
+    document.body.appendChild(ghost);
+    ghost.appendChild(frag);
+    const renderMs = +(performance.now() - t0d).toFixed(2);
+    ghost.remove();
+
+    /* Search */
+    const t0s = performance.now();
+    const q = 'bottle';
+    const hits = loaded.filter(l =>
+      l.name.toLowerCase().includes(q) ||
+      l.category.toLowerCase().includes(q) ||
+      l.location.toLowerCase().includes(q) ||
+      l.description.toLowerCase().includes(q)
+    ).length;
+    const searchMs = +(performance.now() - t0s).toFixed(2);
+
+    /* Sort */
+    const t0so = performance.now();
+    [...loaded].sort((a,b) => new Date(b.createdAt) - new Date(a.createdAt));
+    const sortMs = +(performance.now() - t0so).toFixed(2);
+
+    const kB   = Store.storageKB();
+    const pass = writeMs < 100 && readMs < 100 && searchMs < 50 && sortMs < 50;
+
+    results.push({ n, writeMs, readMs, renderMs, searchMs, sortMs, hits, kB, pass });
+
+    /* Row */
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td><strong>${n}</strong></td>
+      <td>${ms(writeMs)}</td>
+      <td>${ms(readMs)}</td>
+      <td>${ms(renderMs)}</td>
+      <td>${ms(searchMs)}</td>
+      <td>${ms(sortMs)}</td>
+      <td>${hits}</td>
+      <td>${kB} kB</td>
+      <td><span class="badge ${pass?'badge-pass':'badge-warn'}">${pass?'✅ PASS':'⚠️ SLOW'}</span></td>`;
+    body.appendChild(tr);
+
+    log(`${pass?'✅':'⚠️'} ${n} items — Write:${writeMs}ms Read:${readMs}ms Search:${searchMs}ms Sort:${sortMs}ms`, pass?'ok':'warn');
+
+    requestAnimationFrame(next);
+  }
+  requestAnimationFrame(next);
+
+  function finish(results) {
+    /* Clean up test data */
+    localStorage.removeItem('fi_listings');
+    log('🧹 Test data cleaned up.', 'info');
+
+    /* Verdict */
+    const last = results[results.length - 1];
+    const checks = [
+      { label:'Write 1000 items', ok: last.writeMs  < 100, val: `${last.writeMs} ms`  },
+      { label:'Read 1000 items',  ok: last.readMs   < 100, val: `${last.readMs} ms`   },
+      { label:'Render 100 cards', ok: last.renderMs < 100, val: `${last.renderMs} ms` },
+      { label:'Search 1000 items',ok: last.searchMs < 50,  val: `${last.searchMs} ms` },
+      { label:'Sort 1000 items',  ok: last.sortMs   < 50,  val: `${last.sortMs} ms`   },
+    ];
+    const allOk = checks.every(c => c.ok);
+
+    vBody.innerHTML = checks.map(c => `
+      <div class="verdict-row">
+        <span>${c.ok ? '✅' : '❌'}</span>
+        <span style="flex:1">${c.label}</span>
+        <span class="${c.ok?'pass':'fail'}">${c.val}</span>
+      </div>`).join('') +
+      `<div style="margin-top:16px;padding-top:16px;border-top:1px solid #334155;">
+         <span style="font-size:1rem;font-weight:700;color:${allOk?'#10B981':'#F59E0B'}">
+           ${allOk ? '🏆 ALL TESTS PASSED — Production-ready!' : '⚠️  Some operations need optimisation at scale.'}
+         </span>
+       </div>`;
+
+    verd.style.display = 'block';
+    log(allOk ? '🏆 ALL TESTS PASSED' : '⚠️  Completed with warnings.', allOk?'ok':'warn');
+
+    btn.disabled    = false;
+    btn.textContent = '▶ Run Again';
+  }
+}
+</script>
+</body>
+</html>

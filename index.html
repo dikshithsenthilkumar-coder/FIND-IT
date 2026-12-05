@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <meta name="description" content="FindIt – Virtual Lost & Found Board for communities"/>
+  <title>FindIt – Virtual Lost & Found Board</title>
+  <link rel="stylesheet" href="style.css"/>
+  <link rel="preconnect" href="https://fonts.googleapis.com"/>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet"/>
+
+  <!-- Firebase v9 compat (CDN) -->
+  <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
+
+  <script>
+    /* ══════════════════════════════════════════════════════
+       🔥  STEP 1 — Paste your Firebase config here
+       ══════════════════════════════════════════════════════
+       How to get it:
+       1. https://console.firebase.google.com
+       2. Create project → Add Web App
+       3. Copy firebaseConfig object
+       4. Firestore → Create database (test mode)
+          Rules → allow read, write: if true;  → Publish
+       ══════════════════════════════════════════════════════ */
+    const firebaseConfig = {
+      apiKey           : "AIzaSyBXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+      authDomain       : "your-app.firebaseapp.com",
+      projectId        : "your-app",
+      storageBucket    : "your-app.appspot.com",
+      messagingSenderId: "000000000000",
+      appId            : "1:000000000000:web:xxxxxxxxxxxxxxxx"
+    };
+
+    try {
+      firebase.initializeApp(firebaseConfig);
+      window.__db = firebase.firestore();
+
+      /* Enable offline persistence — works even without internet */
+      window.__db.enablePersistence({ synchronizeTabs: true })
+        .catch(() => {/* ignore – older browser */});
+
+    } catch (e) {
+      console.warn('Firebase init failed – falling back to localStorage', e);
+      window.__db = null;
+    }
+  </script>
+</head>
+<body>
+
+  <!-- TOAST -->
+  <div id="toastContainer" aria-live="polite" aria-atomic="true"></div>
+
+  <!-- NAVBAR -->
+  <header class="navbar" role="banner">
+    <div class="nav-inner container">
+      <a href="#" class="nav-brand" aria-label="FindIt Home">
+        <span class="brand-icon" aria-hidden="true">📍</span>
+        <span class="brand-text">Find<span class="brand-accent">It</span></span>
+      </a>
+      <nav class="nav-links" id="navLinks" role="navigation" aria-label="Main navigation">
+        <a href="#dashboard" class="nav-link">Dashboard</a>
+        <a href="#listings"  class="nav-link">Browse</a>
+        <a href="#matches"   class="nav-link">Matches</a>
+        <a href="#returned"  class="nav-link">Returned</a>
+      </nav>
+      <div class="nav-actions">
+        <button class="btn-icon" id="themeToggle" aria-label="Toggle dark mode">
+          <span id="themeIcon">🌙</span>
+        </button>
+        <button class="btn-icon" id="exportBtn" aria-label="Export JSON" title="Export JSON">⬇️</button>
+        <button class="btn-primary" id="reportBtnNav">+ Report Item</button>
+        <button class="hamburger" id="hamburger" aria-label="Open menu"
+                aria-expanded="false" aria-controls="navLinks">
+          <span></span><span></span><span></span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="mainContent">
+
+    <!-- HERO -->
+    <section class="hero" aria-labelledby="heroHeading">
+      <div class="hero-bg-shapes" aria-hidden="true">
+        <div class="shape shape-1"></div>
+        <div class="shape shape-2"></div>
+        <div class="shape shape-3"></div>
+      </div>
+      <div class="container hero-content">
+        <div class="hero-badge">🏆 NYPO Vibe Coding Examination</div>
+        <h1 id="heroHeading" class="hero-title">
+          Lost Something?<br/>
+          <span class="gradient-text">We'll Help You Find It.</span>
+        </h1>
+        <p class="hero-subtitle">
+          A real-time community board — post once, everyone sees it instantly.
+        </p>
+        <div class="hero-actions">
+          <button class="btn-primary btn-lg" id="reportBtnHero">📝 Report an Item</button>
+          <a href="#listings" class="btn-outline btn-lg">Browse Listings</a>
+        </div>
+        <div class="hero-stats" id="heroStats">
+          <div class="hero-stat"><span class="hstat-num" id="hTotal">0</span><span class="hstat-label">Total Reports</span></div>
+          <div class="hero-stat"><span class="hstat-num" id="hLost">0</span><span class="hstat-label">Lost Items</span></div>
+          <div class="hero-stat"><span class="hstat-num" id="hFound">0</span><span class="hstat-label">Found Items</span></div>
+          <div class="hero-stat"><span class="hstat-num" id="hReturned">0</span><span class="hstat-label">Reunited</span></div>
+        </div>
+        <!-- Connection status badge -->
+        <div id="connBadge" class="conn-badge conn-checking">
+          <span id="connDot" class="conn-dot"></span>
+          <span id="connText">Connecting…</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- DASHBOARD -->
+    <section class="section" id="dashboard" aria-labelledby="dashboardHeading">
+      <div class="container">
+        <div class="section-header">
+          <h2 id="dashboardHeading" class="section-title">Dashboard</h2>
+          <p class="section-subtitle">Live community stats — updates in real time</p>
+        </div>
+        <div class="stat-cards" role="list">
+          <div class="stat-card stat-total" role="listitem">
+            <div class="stat-icon">📋</div>
+            <div class="stat-info">
+              <span class="stat-num" id="statTotal">0</span>
+              <span class="stat-label">Total Reports</span>
+            </div>
+          </div>
+          <div class="stat-card stat-lost" role="listitem">
+            <div class="stat-icon">🔍</div>
+            <div class="stat-info">
+              <span class="stat-num" id="statLost">0</span>
+              <span class="stat-label">Lost Items</span>
+            </div>
+          </div>
+          <div class="stat-card stat-found" role="listitem">
+            <div class="stat-icon">✅</div>
+            <div class="stat-info">
+              <span class="stat-num" id="statFound">0</span>
+              <span class="stat-label">Found Items</span>
+            </div>
+          </div>
+          <div class="stat-card stat-returned" role="listitem">
+            <div class="stat-icon">🎉</div>
+            <div class="stat-info">
+              <span class="stat-num" id="statReturned">0</span>
+              <span class="stat-label">Reunited</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SEARCH + FILTER -->
+    <section class="section section-alt" id="searchSection" aria-label="Search and filter">
+      <div class="container">
+        <div class="search-filter-bar">
+          <div class="search-wrap">
+            <span class="search-icon" aria-hidden="true">🔎</span>
+            <input type="search" id="searchInput" class="search-input"
+              placeholder="Search by name, category, location…"
+              aria-label="Search listings" autocomplete="off"/>
+            <button class="search-clear" id="searchClear" aria-label="Clear search" hidden>✕</button>
+          </div>
+          <div class="filter-group" role="group" aria-label="Filters">
+            <select id="filterStatus"   class="filter-select" aria-label="Filter by status">
+              <option value="all">All Status</option>
+              <option value="lost">Lost</option>
+              <option value="found">Found</option>
+            </select>
+            <select id="filterCategory" class="filter-select" aria-label="Filter by category">
+              <option value="all">All Categories</option>
+              <option value="Water Bottle">Water Bottle</option>
+              <option value="ID Card">ID Card</option>
+              <option value="Calculator">Calculator</option>
+              <option value="Keys">Keys</option>
+              <option value="Bag">Bag</option>
+              <option value="Electronics">Electronics</option>
+              <option value="Books">Books</option>
+              <option value="Other">Other</option>
+            </select>
+            <select id="sortSelect" class="filter-select" aria-label="Sort">
+              <option value="newest">Newest First</option>
+              <option value="oldest">Oldest First</option>
+              <option value="az">A → Z</option>
+              <option value="za">Z → A</option>
+            </select>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- MATCHES -->
+    <section class="section" id="matches" aria-labelledby="matchHeading">
+      <div class="container">
+        <div class="section-header">
+          <h2 id="matchHeading" class="section-title">
+            <span class="badge badge-warning">✨ Smart</span> Possible Matches
+          </h2>
+          <p class="section-subtitle">Items that might belong together</p>
+        </div>
+        <div class="matches-grid" id="matchesGrid" aria-live="polite"></div>
+        <div class="empty-state hidden" id="matchesEmpty">
+          <div class="empty-icon">🤝</div>
+          <h3>No matches yet</h3>
+          <p>Add more reports — we'll suggest possible pairs automatically.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ACTIVE LISTINGS -->
+    <section class="section section-alt" id="listings" aria-labelledby="listingsHeading">
+      <div class="container">
+        <div class="section-header">
+          <h2 id="listingsHeading" class="section-title">Active Listings</h2>
+          <p class="section-subtitle" id="listingsMeta">Loading…</p>
+        </div>
+        <div class="skeleton-grid" id="skeletonGrid" aria-hidden="true">
+          <div class="skeleton-card"></div>
+          <div class="skeleton-card"></div>
+          <div class="skeleton-card"></div>
+          <div class="skeleton-card"></div>
+          <div class="skeleton-card"></div>
+          <div class="skeleton-card"></div>
+        </div>
+        <div class="listings-grid" id="listingsGrid" aria-live="polite"></div>
+        <div class="empty-state hidden" id="listingsEmpty">
+          <div class="empty-icon">📭</div>
+          <h3>Nothing here yet</h3>
+          <p>Be the first to report a lost or found item.</p>
+          <button class="btn-primary" id="emptyReportBtn">+ Report an Item</button>
+        </div>
+        <!-- Pagination -->
+        <div class="pagination" id="pagination"></div>
+      </div>
+    </section>
+
+    <!-- RETURNED -->
+    <section class="section" id="returned" aria-labelledby="returnedHeading">
+      <div class="container">
+        <div class="section-header">
+          <h2 id="returnedHeading" class="section-title">🎉 Returned Items</h2>
+          <p class="section-subtitle">Successfully reunited with their owners</p>
+        </div>
+        <div class="listings-grid" id="returnedGrid" aria-live="polite"></div>
+        <div class="empty-state hidden" id="returnedEmpty">
+          <div class="empty-icon">🌱</div>
+          <h3>No items returned yet</h3>
+          <p>Returned items will appear here.</p>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- FOOTER -->
+  <footer class="footer" role="contentinfo">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <span class="brand-icon">📍</span>
+        <span class="brand-text">Find<span class="brand-accent">It</span></span>
+        <p class="footer-tagline">Reconnecting communities, one item at a time.</p>
+      </div>
+      <div class="footer-links">
+        <a href="#dashboard">Dashboard</a>
+        <a href="#listings">Browse</a>
+        <a href="#matches">Matches</a>
+        <a href="#returned">Returned</a>
+      </div>
+      <p class="footer-copy">© 2025 FindIt · NYPO Vibe Coding Examination · MIT License</p>
+    </div>
+  </footer>
+
+  <!-- REPORT MODAL -->
+  <div class="modal-overlay hidden" id="reportModal" role="dialog"
+       aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h2 id="modalTitle" class="modal-title">Report an Item</h2>
+        <button class="modal-close" id="closeReportModal" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <form id="reportForm" novalidate>
+          <div class="form-group">
+            <label class="form-label">Item Status <span class="required">*</span></label>
+            <div class="toggle-group" role="radiogroup" aria-label="Status">
+              <label class="toggle-option">
+                <input type="radio" name="status" value="lost" checked/>
+                <span class="toggle-btn">🔍 Lost</span>
+              </label>
+              <label class="toggle-option">
+                <input type="radio" name="status" value="found"/>
+                <span class="toggle-btn">✅ Found</span>
+              </label>
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label" for="itemName">Item Name <span class="required">*</span></label>
+              <input type="text" id="itemName" class="form-input" placeholder="e.g., Blue Water Bottle"
+                     required maxlength="80"/>
+              <span class="form-error" id="itemNameErr" role="alert"></span>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="itemCategory">Category <span class="required">*</span></label>
+              <select id="itemCategory" class="form-input" required>
+                <option value="">Select category</option>
+                <option value="Water Bottle">💧 Water Bottle</option>
+                <option value="ID Card">🪪 ID Card</option>
+                <option value="Calculator">🧮 Calculator</option>
+                <option value="Keys">🔑 Keys</option>
+                <option value="Bag">🎒 Bag</option>
+                <option value="Electronics">📱 Electronics</option>
+                <option value="Books">📚 Books</option>
+                <option value="Other">📦 Other</option>
+              </select>
+              <span class="form-error" id="itemCategoryErr" role="alert"></span>
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label" for="itemDate">Date <span class="required">*</span></label>
+              <input type="date" id="itemDate" class="form-input" required/>
+              <span class="form-error" id="itemDateErr" role="alert"></span>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="itemLocation">Location <span class="required">*</span></label>
+              <input type="text" id="itemLocation" class="form-input"
+                     placeholder="e.g., Library, Block B" required maxlength="100"/>
+              <span class="form-error" id="itemLocationErr" role="alert"></span>
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="itemDescription">Description <span class="required">*</span></label>
+            <textarea id="itemDescription" class="form-input form-textarea"
+              placeholder="Colour, brand, unique features…" required maxlength="300"></textarea>
+            <span class="char-count" id="descCount">0 / 300</span>
+            <span class="form-error" id="itemDescErr" role="alert"></span>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="itemImage">Photo <span class="optional">(optional)</span></label>
+            <div class="image-upload-area" id="imageUploadArea" tabindex="0"
+                 role="button" aria-label="Upload image">
+              <input type="file" id="itemImage" accept="image/*" class="file-input"/>
+              <div class="upload-placeholder" id="uploadPlaceholder">
+                <span class="upload-icon">📸</span>
+                <p>Click or drag an image</p>
+                <small>Max 5 MB — auto-compressed</small>
+              </div>
+              <img id="imagePreview" class="image-preview hidden" alt="Preview"/>
+            </div>
+            <button type="button" class="btn-text" id="clearImage" hidden>Remove image</button>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="reporterName">Your Name <span class="required">*</span></label>
+            <input type="text" id="reporterName" class="form-input"
+                   placeholder="Displayed on the card" required maxlength="60"/>
+            <span class="form-error" id="reporterNameErr" role="alert"></span>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn-outline" id="cancelReport">Cancel</button>
+            <button type="submit" class="btn-primary" id="submitReport">
+              <span id="submitLabel">Submit Report</span>
+              <span class="btn-spinner hidden"></span>
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- CLAIM MODAL -->
+  <div class="modal-overlay hidden" id="claimModal" role="dialog"
+       aria-modal="true" aria-labelledby="claimTitle">
+    <div class="modal-box modal-box-sm">
+      <div class="modal-header">
+        <h2 id="claimTitle" class="modal-title">Claim This Item</h2>
+        <button class="modal-close" id="closeClaimModal" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="claim-item-info" id="claimItemInfo"></div>
+        <form id="claimForm" novalidate>
+          <input type="hidden" id="claimItemId"/>
+          <div class="form-group">
+            <label class="form-label" for="claimReason">Why is this yours? <span class="required">*</span></label>
+            <textarea id="claimReason" class="form-input form-textarea"
+              placeholder="Explain why this belongs to you…" required maxlength="300"></textarea>
+            <span class="form-error" id="claimReasonErr" role="alert"></span>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="claimFeature">Unique feature <span class="required">*</span></label>
+            <input type="text" id="claimFeature" class="form-input"
+              placeholder="e.g., scratch on bottom, sticker on lid" required maxlength="150"/>
+            <span class="form-error" id="claimFeatureErr" role="alert"></span>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="claimContact">Your contact (kept private) <span class="required">*</span></label>
+            <input type="text" id="claimContact" class="form-input"
+              placeholder="Phone or email" required maxlength="100"/>
+            <span class="form-error" id="claimContactErr" role="alert"></span>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn-outline" id="cancelClaim">Cancel</button>
+            <button type="submit" class="btn-primary">Submit Claim</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- CONFIRM MODAL -->
+  <div class="modal-overlay hidden" id="confirmModal" role="dialog"
+       aria-modal="true" aria-labelledby="confirmTitle">
+    <div class="modal-box modal-box-xs">
+      <div class="modal-header">
+        <h2 id="confirmTitle" class="modal-title">Mark as Returned?</h2>
+        <button class="modal-close" id="closeConfirmModal" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <p id="confirmMessage"></p>
+        <div class="modal-footer">
+          <button type="button" class="btn-outline" id="cancelConfirm">Cancel</button>
+          <button type="button" class="btn-success" id="doConfirm">Yes, Mark Returned</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="script.js"></script>
+</body>
+</html>
